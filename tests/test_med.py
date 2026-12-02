@@ -131,3 +131,30 @@ def test_reference_file_with_point_cell_data(tmp_path):
     assert np.isclose(np.mean(data_psi, axis=1)[0, 0], data_psi_elem[0])
 
     helpers.write_read(tmp_path, meshio.med.write, meshio.med.read, mesh, 1.0e-15)
+
+
+@pytest.mark.parametrize("coord_mode, connectivity_mode", [(0, 0), (0, 1), (1, 0)])
+def test_read_interlaced_geometry(tmp_path, coord_mode, connectivity_mode):
+    expected = helpers.tri_mesh
+    filename = tmp_path / "interlaced.med"
+    meshio.med.write(filename, expected)
+
+    with h5py.File(filename, "r+") as med_file:
+        info = med_file["INFOS_GENERALES"]
+        info.attrs.update({"MAJ": 6, "MIN": 0, "REL": 1})
+        mesh = next(iter(med_file["ENS_MAA"].values()))
+        step = next(iter(mesh.values()))
+        coords = step["NOE"]["COO"]
+        conn = step["MAI"]["TR3"]["NOD"]
+        coords.attrs["ILC"] = coord_mode
+        conn.attrs["ILC"] = connectivity_mode
+        if coord_mode == 0:
+            coords[:] = expected.points.ravel()
+        if connectivity_mode == 0:
+            conn[:] = expected.get_cells_type("triangle").ravel() + 1
+
+    actual = meshio.read(filename)
+    np.testing.assert_array_equal(actual.points, expected.points)
+    np.testing.assert_array_equal(
+        actual.get_cells_type("triangle"), expected.get_cells_type("triangle")
+    )
