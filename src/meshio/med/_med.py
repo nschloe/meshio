@@ -32,6 +32,13 @@ med_to_meshio_type = {v: k for k, v in meshio_to_med_type.items()}
 numpy_void_str = np.bytes_("")
 
 
+def _read_geometry_array(dataset, shape):
+    # MED 5.1 introduced ILC: 0 means fully interlaced, 1 means non-interlaced.
+    # Older files store geometry arrays in non-interlaced order.
+    order = "C" if dataset.attrs.get("ILC", 1) == 0 else "F"
+    return dataset[()].reshape(shape, order=order)
+
+
 def read(filename):
     import h5py
 
@@ -66,7 +73,7 @@ def read(filename):
     # Points
     pts_dataset = mesh["NOE"]["COO"]
     n_points = pts_dataset.attrs["NBR"]
-    points = pts_dataset[()].reshape((n_points, dim), order="F")
+    points = _read_geometry_array(pts_dataset, (n_points, dim))
 
     # Point tags
     if "FAM" in mesh["NOE"]:
@@ -88,7 +95,7 @@ def read(filename):
         cell_types.append(cell_type)
         nod = med_cell_type_group["NOD"]
         n_cells = nod.attrs["NBR"]
-        cells += [(cell_type, nod[()].reshape(n_cells, -1, order="F") - 1)]
+        cells += [(cell_type, _read_geometry_array(nod, (n_cells, -1)) - 1)]
 
         # Cell tags
         if "FAM" in med_cell_type_group:
