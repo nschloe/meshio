@@ -318,8 +318,35 @@ class Mesh:
         # cells appear exactly in one group.
         default_value = -1
         if len(self.cell_sets) > 0:
+            # Not every entry in cell_sets holds cell indices; for example, the
+            # gmsh reader stores entity tags in "gmsh:bounding_entities" (#1536).
+            # Such entries cannot be converted and are left in cell_sets.
+            names = []
+            other = {}
+            for name, sets in self.cell_sets.items():
+                if all(
+                    cc is None
+                    or np.size(cc) == 0
+                    or (
+                        np.asarray(cc).dtype.kind in "iu"
+                        and np.min(cc) >= 0
+                        and np.max(cc) < n
+                    )
+                    for cc, n in zip(sets, map(len, self.cells))
+                ):
+                    names.append(name)
+                else:
+                    other[name] = sets
+            if other:
+                warn(
+                    "Not converting cell sets that do not hold cell indices: "
+                    + ", ".join(other)
+                )
+            if not names:
+                return
+
             intfun = []
-            for k, c in enumerate(zip(*self.cell_sets.values())):
+            for k, c in enumerate(zip(*(self.cell_sets[name] for name in names))):
                 # Go for -1 as the default value. (NaN is not int.)
                 arr = np.full(len(self.cells[k]), default_value, dtype=int)
                 for i, cc in enumerate(c):
@@ -338,9 +365,9 @@ class Mesh:
                     break
 
             if data_name is None:
-                data_name = "-".join(self.cell_sets.keys())
+                data_name = "-".join(names)
             self.cell_data[data_name] = intfun
-            self.cell_sets = {}
+            self.cell_sets = other
 
     def point_sets_to_data(self, join_char: str = "-") -> None:
         # now for the point sets

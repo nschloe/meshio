@@ -72,6 +72,26 @@ def test_sets_to_int_data_warning():
     assert np.all(mesh.point_data["tag"] == np.array([[0, 0, -1, 0]]))
 
 
+def test_cell_sets_to_data_with_non_index_set():
+    # gh-1536: gmsh stores entity tags (not cell indices) in the
+    # "gmsh:bounding_entities" cell set; converting the actual cell sets
+    # must not fail on it, and the entry must be kept as-is.
+    mesh = meshio.Mesh(
+        [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+        {"triangle": [[0, 1, 2], [1, 2, 3]]},
+        cell_sets={
+            "a": [np.array([0])],
+            "b": [np.array([1])],
+            "gmsh:bounding_entities": [np.array([-3, 50044])],
+        },
+    )
+    mesh.cell_sets_to_data()
+
+    assert_equal(mesh.cell_data, {"a-b": [[0, 1]]})
+    assert list(mesh.cell_sets) == ["gmsh:bounding_entities"]
+    assert_equal(mesh.cell_sets["gmsh:bounding_entities"], [[-3, 50044]])
+
+
 def test_int_data_to_sets():
     mesh = helpers.tri_mesh
     mesh.cell_data = {"grain0-grain1": [np.array([0, 1])]}
