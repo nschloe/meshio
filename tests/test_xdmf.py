@@ -91,6 +91,23 @@ def test_time_series():
                 assert np.all(np.abs(value - point_data[k][key]) < 1.0e-12)
 
 
+def test_time_series_subdirectory(tmp_path):
+    # The h5 file belongs next to the xdmf file, not in the working directory (#1518)
+    filename = tmp_path / "sub" / "out.xdmf"
+    filename.parent.mkdir()
+
+    with meshio.xdmf.TimeSeriesWriter(filename) as writer:
+        writer.write_points_cells(helpers.tri_mesh_2d.points, helpers.tri_mesh_2d.cells)
+        writer.write_data(0.0, point_data={"phi": np.ones(4)})
+
+    assert (tmp_path / "sub" / "out.h5").is_file()
+
+    with meshio.xdmf.TimeSeriesReader(filename) as reader:
+        reader.read_points_cells()
+        _, pd, _ = reader.read_data(0)
+        assert np.all(pd["phi"] == 1.0)
+
+
 # def test_information_xdmf():
 #     mesh_out = meshio.Mesh(
 #         np.array(
