@@ -54,6 +54,12 @@ class ElementTree:
         self.root = root
 
     def write(self, filename, xml_declaration=True):
+        if hasattr(filename, "write"):
+            # file handle, e.g. from mesh.write(f, "vtu"); caller keeps ownership
+            if xml_declaration:
+                filename.write('<?xml version="1.0"?>\n')
+            self.root.write(filename)
+            return
         with open(filename, "w") as f:
             if xml_declaration:
                 f.write('<?xml version="1.0"?>\n')
