@@ -344,7 +344,7 @@ class VtuReader:
         for c in grid:
             if c.tag == "Piece":
                 pieces.append(c)
-            elif c.tag == "FieldData":
+            elif c.tag in ("FieldData", "UserData"):
                 # TODO test field data
                 for data_array in c:
                     field_data[data_array.attrib["Name"]] = self.read_data(data_array)
@@ -415,6 +415,12 @@ class VtuReader:
                         piece_cell_data_raw[c.attrib["Name"]] = self.read_data(c)
 
                     cell_data_raw.append(piece_cell_data_raw)
+
+                elif child.tag == "UserData":
+                    for c in child:
+                        if c.tag != "DataArray":
+                            raise ReadError()
+                        field_data[c.attrib["Name"]] = self.read_data(c)
                 else:
                     raise ReadError(f"Unknown tag '{child.tag}'.")
 

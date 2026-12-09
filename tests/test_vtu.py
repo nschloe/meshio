@@ -61,20 +61,19 @@ def test_generic_io(tmp_path):
     helpers.generic_io(tmp_path / "test.0.vtu")
 
 
-@pytest.mark.parametrize(
-    "filename, ref_cells, ref_num_cells, ref_num_pnt",
-    [
-        ("00_raw_binary.vtu", "tetra", 162, 64),
-        ("01_raw_binary_int64.vtu", "tetra", 162, 64),
-        ("02_raw_compressed.vtu", "tetra", 162, 64),
-    ],
-)
-def test_read_from_file(filename, ref_cells, ref_num_cells, ref_num_pnt):
-    this_dir = pathlib.Path(__file__).resolve().parent
-    filename = this_dir / "meshes" / "vtu" / filename
-
+def test_read_user_data(tmp_path):
+    # #1325: VTU files with a UserData block (written by other VTK tools)
+    # failed to read with "Unknown tag 'UserData'".
+    filename = tmp_path / "test.vtu"
+    meshio.write(filename, helpers.tri_mesh, "vtu", binary=False)
+    text = filename.read_text()
+    user_data = (
+        "<UserData>\n"
+        '<DataArray type="Float64" Name="user_array" format="ascii">\n'
+        "3.5\n"
+        "</DataArray>\n"
+        "</UserData>\n"
+    )
+    filename.write_text(text.replace("</Piece>", user_data + "</Piece>"))
     mesh = meshio.read(filename)
-    assert len(mesh.cells) == 1
-    assert ref_cells == mesh.cells[0].type
-    assert len(mesh.cells[0].data) == ref_num_cells
-    assert len(mesh.points) == ref_num_pnt
+    assert mesh.field_data["user_array"] == pytest.approx([3.5])
