@@ -22,3 +22,12 @@ def test_stl(mesh, binary, tol, tmp_path):
         return meshio.stl.write(*args, binary=binary, **kwargs)
 
     helpers.write_read(tmp_path, writer, meshio.stl.read, mesh, tol)
+
+
+def test_stl_binary_to_buffer():
+    # https://github.com/nschloe/meshio/issues/1443
+    import io
+
+    buf = io.BytesIO()
+    meshio.write(buf, helpers.tri_mesh, file_format="stl", binary=True)
+    assert len(buf.getvalue()) == 84 + 2 * 50  # header + count + 2 triangles

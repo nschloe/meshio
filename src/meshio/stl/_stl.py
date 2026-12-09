@@ -252,7 +252,7 @@ def _write_binary(filename, pts, normals):
         a["normal"] = normals
         a["points"] = pts
         a["attr"] = 0
-        a.tofile(fh)
+        fh.write(a.tobytes())
 
 
 register_format("stl", [".stl"], read, {"stl": write})
