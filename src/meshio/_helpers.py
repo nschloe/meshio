@@ -101,8 +101,9 @@ def _read_file(path: Path, file_format: str | None):
 
         try:
             return reader_map[file_format](str(path))
-        except ReadError as e:
-            print(e)
+        except ReadError:
+            # Try the next possible file format; see #1404.
+            pass
 
     if len(possible_file_formats) == 1:
         msg = f"Couldn't read file {path} as {possible_file_formats[0]}"
