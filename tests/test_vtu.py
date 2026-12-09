@@ -61,6 +61,16 @@ def test_generic_io(tmp_path):
     helpers.generic_io(tmp_path / "test.0.vtu")
 
 
+def test_write_to_file_handle(tmp_path):
+    # #1371: writing a VTU file to an open file handle failed in
+    # meshio._cxml.etree.ElementTree.write.
+    filename = tmp_path / "test.vtu"
+    with open(filename, "w") as f:
+        meshio.write(f, helpers.tri_mesh, "vtu")
+    mesh = meshio.read(filename)
+    assert np.allclose(mesh.points, helpers.tri_mesh.points)
+
+
 @pytest.mark.parametrize(
     "filename, ref_cells, ref_num_cells, ref_num_pnt",
     [
