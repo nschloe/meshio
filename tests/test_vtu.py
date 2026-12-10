@@ -78,3 +78,39 @@ def test_read_from_file(filename, ref_cells, ref_num_cells, ref_num_pnt):
     assert ref_cells == mesh.cells[0].type
     assert len(mesh.cells[0].data) == ref_num_cells
     assert len(mesh.points) == ref_num_pnt
+
+
+def test_read_multiple_pieces(tmp_path):
+    # VTU files can hold several pieces; all of them must be read, with the
+    # point indices of later pieces offset by the earlier pieces' points.
+    piece = """<Piece NumberOfPoints="3" NumberOfCells="1">
+      <Points>
+        <DataArray type="Float64" NumberOfComponents="3" format="ascii">{points}</DataArray>
+      </Points>
+      <Cells>
+        <DataArray type="Int64" Name="connectivity" format="ascii">0 1 2</DataArray>
+        <DataArray type="Int64" Name="offsets" format="ascii">3</DataArray>
+        <DataArray type="UInt8" Name="types" format="ascii">5</DataArray>
+      </Cells>
+      <CellData>
+        <DataArray type="Float64" Name="a" format="ascii">{value}</DataArray>
+      </CellData>
+    </Piece>"""
+    content = (
+        '<VTKFile type="UnstructuredGrid" version="0.1" '
+        'byte_order="LittleEndian"><UnstructuredGrid>'
+        + piece.format(points="0 0 0 1 0 0 0 1 0", value="10.0")
+        + piece.format(points="2 0 0 3 0 0 2 1 0", value="20.0")
+        + "</UnstructuredGrid></VTKFile>"
+    )
+    filename = tmp_path / "two_pieces.vtu"
+    filename.write_text(content)
+
+    mesh = meshio.read(filename)
+    assert len(mesh.points) == 6
+    assert len(mesh.cells) == 2
+    assert mesh.cells[0].type == "triangle"
+    np.testing.assert_array_equal(mesh.cells[0].data, [[0, 1, 2]])
+    np.testing.assert_array_equal(mesh.cells[1].data, [[3, 4, 5]])
+    np.testing.assert_array_equal(mesh.cell_data["a"][0], [10.0])
+    np.testing.assert_array_equal(mesh.cell_data["a"][1], [20.0])
