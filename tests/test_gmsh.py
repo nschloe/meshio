@@ -53,6 +53,30 @@ def test_gmsh22(mesh, binary, tmp_path):
     helpers.write_read(tmp_path, writer, meshio.gmsh.read, mesh, 1.0e-15)
 
 
+def test_gmsh22_multiple_cell_types_with_cell_data(tmp_path):
+    # example from #1257
+    mesh = meshio.Mesh(
+        points=[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        cells=[
+            ("line", [[0, 1], [0, 2], [0, 3], [1, 2], [2, 3]]),
+            ("triangle", [[0, 1, 2], [0, 2, 3]]),
+        ],
+        cell_data={"a": [[63, 26, 4, 1, 81], [91, 60]]},
+    )
+    filepath = tmp_path / "out.msh"
+    meshio.write(filepath, mesh, file_format="gmsh22", binary=False)
+    mesh2 = meshio.read(filepath)
+    assert [c.type for c in mesh2.cells] == ["line", "triangle"]
+    assert [len(c.data) for c in mesh2.cells] == [5, 2]
+    np.testing.assert_array_equal(mesh2.cell_data["a"][0], [63, 26, 4, 1, 81])
+    np.testing.assert_array_equal(mesh2.cell_data["a"][1], [91, 60])
+
+
 @pytest.mark.parametrize(
     "mesh",
     [
