@@ -40,6 +40,30 @@ def test_comma_space(filename, tmp_path):
     )
 
 
+def test_varlocation_list(tmp_path):
+    # VARLOCATION with an explicit list of variable indices, as written by
+    # other tools, e.g. VARLOCATION=([3,5]=CELLCENTERED). The commas inside
+    # the brackets separate indices, not location entries.
+    filename = tmp_path / "list.tec"
+    filename.write_text(
+        'TITLE = "test"\n'
+        'VARIABLES = "X", "Y", "A", "B", "C"\n'
+        'ZONE T="bulk", NODES=3, ELEMENTS=1, DATAPACKING=BLOCK, '
+        "ZONETYPE=FETRIANGLE, VARLOCATION=([3,5]=CELLCENTERED)\n"
+        "0.0 1.0 0.0\n"
+        "0.0 0.0 1.0\n"
+        "10.0\n"
+        "7.0 8.0 9.0\n"
+        "20.0\n"
+        "1 2 3\n"
+    )
+    mesh = meshio.read(filename)
+    assert np.allclose(mesh.points, [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    assert np.allclose(mesh.point_data["B"], [7.0, 8.0, 9.0])
+    assert np.allclose(mesh.cell_data["A"][0], [10.0])
+    assert np.allclose(mesh.cell_data["C"][0], [20.0])
+
+
 def test_varlocation(tmp_path):
     # Test that VARLOCATION is correctly written and read depending on the
     # number of point and cell data.

@@ -4,6 +4,8 @@ I/O for Tecplot ASCII data format, cf.
 <http://paulbourke.net/dataformats/tp/>.
 """
 
+import re
+
 import numpy as np
 
 from ..__about__ import __version__ as version
@@ -340,20 +342,23 @@ def _parse_fezone(zone, variables):
             node_value = zone.pop("NV")
             is_cell_centered[node_value:] = 1
         elif "VARLOCATION" in zone.keys():
-            varlocation = zone.pop("VARLOCATION")[1:-1].split(",")
-            for location in varlocation:
-                varrange, varloc = location.split("=")
-                varloc = varloc.strip()
-                if varloc == "CELLCENTERED":
-                    varrange = varrange[1:-1].split("-")
-                    if len(varrange) == 1:
-                        i = int(varrange[0]) - 1
-                        is_cell_centered[i] = 1
-                    else:
-                        imin = int(varrange[0]) - 1
-                        imax = int(varrange[1]) - 1
-                        for i in range(imin, imax + 1):
+            varlocation = zone.pop("VARLOCATION")[1:-1]
+            # Entries look like [3]=CELLCENTERED, [3-7]=CELLCENTERED, or
+            # [3,5,7]=CELLCENTERED. A plain split on "," would break the
+            # list form apart, so pull out the bracketed groups first.
+            for varlist, varloc in re.findall(
+                r"\[([^\]]+)\]\s*=\s*([A-Za-z]+)", varlocation
+            ):
+                if varloc != "CELLCENTERED":
+                    continue
+                for item in varlist.split(","):
+                    item = item.strip()
+                    if "-" in item:
+                        imin, imax = item.split("-")
+                        for i in range(int(imin) - 1, int(imax)):
                             is_cell_centered[i] = 1
+                    else:
+                        is_cell_centered[int(item) - 1] = 1
 
     return num_nodes, num_cells, zone_format, zone_type, is_cell_centered
 
