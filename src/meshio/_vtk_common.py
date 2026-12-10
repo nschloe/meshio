@@ -108,6 +108,9 @@ def vtk_cells_from_data(connectivity, offsets, types, cell_data_raw):
     cell_data = {}
 
     for start, end in start_end:
+        if start == end:
+            # empty block, e.g. a piece with no cells at all (#1412)
+            continue
         try:
             meshio_type = vtk_to_meshio_type[types[start]]
         except KeyError:
