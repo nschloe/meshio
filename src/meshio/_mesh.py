@@ -278,6 +278,7 @@ class Mesh:
 
     @property
     def cell_sets_dict(self):
+        """Return cell-set indices grouped by cell type."""
         sets_dict = {}
         for key, member_list in self.cell_sets.items():
             sets_dict[key] = {}
@@ -285,12 +286,15 @@ class Mesh:
             for members, cells in zip(member_list, self.cells):
                 if members is None:
                     continue
+                members = np.asarray(members)
                 if cells.type in offsets:
                     offset = offsets[cells.type]
                     offsets[cells.type] += cells.data.shape[0]
                 else:
                     offset = 0
                     offsets[cells.type] = cells.data.shape[0]
+                if members.size == 0:
+                    continue
                 if cells.type in sets_dict[key]:
                     sets_dict[key][cells.type].append(members + offset)
                 else:

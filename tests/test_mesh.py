@@ -25,6 +25,71 @@ def test_cells_dict():
     assert_equal(mesh.cell_data_dict, {"a": {"triangle": [0.5, 1.3]}})
 
 
+def _cell_sets_mesh(convert, *, empty=False):
+    groups = {
+        "first": [[0], [0], [], []],
+        "second": [[], [], [0], [0]],
+        "cross": [[], [0], [0], []],
+        "empty": [[], [], [], []],
+    }
+    if empty:
+        groups = {"empty": [[], [], [], []]}
+    return meshio.Mesh(
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
+        [
+            ("triangle", [[0, 1, 2]]),
+            ("line", [[0, 1]]),
+            ("triangle", [[0, 2, 3]]),
+            ("line", [[2, 3]]),
+        ],
+        cell_sets={
+            name: [convert(members) for members in blocks]
+            for name, blocks in groups.items()
+        },
+    )
+
+
+def _check_cell_set_indices(mesh):
+    grouped = mesh.cell_sets_dict
+    assert_equal(
+        grouped,
+        {
+            "first": {"triangle": [0], "line": [0]},
+            "second": {"triangle": [1], "line": [1]},
+            "cross": {"triangle": [1], "line": [0]},
+            "empty": {},
+        },
+    )
+    for cells_by_type in grouped.values():
+        for indices in cells_by_type.values():
+            assert indices.dtype.kind in "iu"
+    assert_equal(
+        mesh.cells_dict["triangle"][grouped["second"]["triangle"]], [[0, 2, 3]]
+    )
+    assert_equal(mesh.cells_dict["line"][grouped["second"]["line"]], [[2, 3]])
+    return grouped
+
+
+@pytest.mark.parametrize("convert", [list, tuple])
+def test_cell_sets_dict_arraylike_members(convert):
+    _check_cell_set_indices(_cell_sets_mesh(convert))
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.uint32, np.int64, np.uint64])
+def test_cell_sets_dict_integer_arrays(dtype):
+    grouped = _check_cell_set_indices(
+        _cell_sets_mesh(lambda members: np.asarray(members, dtype=dtype))
+    )
+    for cells_by_type in grouped.values():
+        for indices in cells_by_type.values():
+            assert indices.dtype == np.dtype(dtype)
+
+
+@pytest.mark.parametrize("convert", [list, tuple, np.asarray])
+def test_cell_sets_dict_all_empty(convert):
+    assert _cell_sets_mesh(convert, empty=True).cell_sets_dict == {"empty": {}}
+
+
 def test_sets_to_int_data():
     mesh = helpers.tri_mesh_5
     mesh = helpers.add_point_sets(mesh)
