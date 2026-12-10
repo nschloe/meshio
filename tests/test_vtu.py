@@ -61,6 +61,38 @@ def test_generic_io(tmp_path):
     helpers.generic_io(tmp_path / "test.0.vtu")
 
 
+def test_read_empty(tmp_path):
+    # VTU file with a single empty piece, as exported by ParaView (#1412)
+    content = """<VTKFile type="UnstructuredGrid" version="1.0" byte_order="LittleEndian" header_type="UInt64">
+  <UnstructuredGrid>
+    <Piece NumberOfPoints="0" NumberOfCells="0">
+      <PointData>
+        <DataArray type="Float64" Name="displacement" NumberOfComponents="3" format="ascii">
+        </DataArray>
+      </PointData>
+      <Points>
+        <DataArray type="Float64" NumberOfComponents="3" format="ascii">
+        </DataArray>
+      </Points>
+      <Cells>
+        <DataArray type="Int64" Name="connectivity" format="ascii">
+        </DataArray>
+        <DataArray type="Int64" Name="offsets" format="ascii">
+        </DataArray>
+        <DataArray type="UInt8" Name="types" format="ascii">
+        </DataArray>
+      </Cells>
+    </Piece>
+  </UnstructuredGrid>
+</VTKFile>
+"""
+    filepath = tmp_path / "empty.vtu"
+    filepath.write_text(content)
+    mesh = meshio.read(filepath)
+    assert len(mesh.points) == 0
+    assert len(mesh.cells) == 0
+
+
 @pytest.mark.parametrize(
     "filename, ref_cells, ref_num_cells, ref_num_pnt",
     [
