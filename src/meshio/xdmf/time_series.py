@@ -385,6 +385,7 @@ class TimeSeriesWriter:
                 "Topology",
                 TopologyType=xdmf_type,
                 NumberOfElements=str(num_cells),
+                NodesPerElement=str(cell_blocks[0].data.shape[1]),
             )
             dt, prec = numpy_to_xdmf_dtype[cell_blocks[0].data.dtype.name]
             data_item = ET.SubElement(
