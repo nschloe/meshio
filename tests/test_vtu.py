@@ -55,6 +55,15 @@ def test(mesh, data_type, tmp_path):
     helpers.write_read(tmp_path, writer, meshio.vtu.read, mesh, tol)
 
 
+def test_write_field_data(tmp_path):
+    # https://github.com/nschloe/meshio/issues/1546
+    mesh = helpers.add_field_data(helpers.tri_mesh, [1, 2], int)
+    filename = tmp_path / "test.vtu"
+    meshio.write(filename, mesh)
+    out = meshio.read(filename)
+    assert np.allclose(out.field_data["a"], mesh.field_data["a"])
+
+
 def test_generic_io(tmp_path):
     helpers.generic_io(tmp_path / "test.vtu")
     # With additional, insignificant suffix:
