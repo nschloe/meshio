@@ -64,7 +64,7 @@ def iter_loadtxt(
                 raise ReadError("EOF Skipped too many rows")
 
         for line in infile:
-            line = line.decode().strip()
+            line = line.decode(errors="replace").strip()
             if line.startswith(comments):
                 continue
             # remove all text
