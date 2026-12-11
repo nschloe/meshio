@@ -55,6 +55,16 @@ def test(mesh, data_type, tmp_path):
     helpers.write_read(tmp_path, writer, meshio.vtu.read, mesh, tol)
 
 
+def test_write_version(tmp_path):
+    # #1472
+    mesh = helpers.tri_mesh
+    filename = tmp_path / "test.vtu"
+    meshio.vtu.write(filename, mesh)
+    text = filename.read_text()
+    vtk_line = [line for line in text.splitlines() if line.startswith("<VTKFile")][0]
+    assert 'version="1.0"' in vtk_line
+
+
 def test_generic_io(tmp_path):
     helpers.generic_io(tmp_path / "test.vtu")
     # With additional, insignificant suffix:

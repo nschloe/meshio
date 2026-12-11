@@ -647,7 +647,7 @@ def write(filename, mesh, binary=True, compression="zlib", header_type=None):
     vtk_file = ET.Element(
         "VTKFile",
         type="UnstructuredGrid",
-        version="0.1",
+        version="1.0",
         # Use the native endianness. Not strictly necessary, but this simplifies things
         # a bit.
         byte_order=("LittleEndian" if sys.byteorder == "little" else "BigEndian"),
