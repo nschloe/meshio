@@ -95,17 +95,23 @@ def read_buffer(f):
     line = _next_line(f)
     num_verts = 0
     num_cells = 0
+    num_edges = 0
+    element_order = []
     point_data_formats = []
     point_data_names = []
     cell_data_names = []
     cell_data_dtypes = []
+    edge_data_names = []
+    edge_data_formats = []
     while line != "end_header":
         m_vert = re.match("element vertex (\\d+)", line)
         m_face = re.match("element face (\\d+)", line)
+        m_edge = re.match("element edge (\\d+)", line)
         if line[:8] == "obj_info":
             line = _next_line(f)
         elif m_vert is not None:
             num_verts = int(m_vert.groups()[0])
+            element_order.append("vertex")
 
             # read point data
             line = _next_line(f)
@@ -115,8 +121,21 @@ def read_buffer(f):
                 point_data_formats.append(m.groups()[0])
                 point_data_names.append(m.groups()[1])
                 line = _next_line(f)
+        elif m_edge is not None:
+            num_edges = int(m_edge.groups()[0])
+            element_order.append("edge")
+
+            # read edge properties (vertex1, vertex2)
+            line = _next_line(f)
+            while line[:8] == "property":
+                m = re.match("property (.+) (.+)", line)
+                assert m is not None
+                edge_data_formats.append(m.groups()[0])
+                edge_data_names.append(m.groups()[1])
+                line = _next_line(f)
         elif m_face is not None:
             num_cells = int(m_face.groups()[0])
+            element_order.append("face")
 
             if num_cells < 0:
                 raise ReadError(f"Expected positive num_cells (got `{num_cells}`.")
@@ -137,8 +156,8 @@ def read_buffer(f):
                 line = _next_line(f)
         else:
             raise ReadError(
-                "Expected `element vertex` or `element face` or `obj_info`, "
-                f"got `{line}`"
+                "Expected `element vertex`, `element edge`, `element face` "
+                f"or `obj_info`, got `{line}`"
             )
 
     if is_binary:
@@ -151,6 +170,10 @@ def read_buffer(f):
             num_cells,
             cell_data_names,
             cell_data_dtypes,
+            num_edges,
+            edge_data_names,
+            edge_data_formats,
+            element_order,
         )
     else:
         mesh = _read_ascii(
@@ -161,6 +184,10 @@ def read_buffer(f):
             num_cells,
             cell_data_names,
             cell_data_dtypes,
+            num_edges,
+            edge_data_names,
+            edge_data_formats,
+            element_order,
         )
 
     return mesh
@@ -174,6 +201,10 @@ def _read_ascii(
     num_cells,
     cell_data_names,
     cell_dtypes,
+    num_edges=0,
+    edge_data_names=None,
+    edge_data_formats=None,
+    element_order=None,
 ):
     assert len(cell_data_names) == len(cell_dtypes)
 
@@ -207,6 +238,40 @@ def _read_ascii(
     }
     cell_data = {}
 
+    cell_blocks = []
+
+    if element_order is None:
+        element_order = ["vertex"] + (["face"] if num_cells > 0 else [])
+
+    for element in element_order:
+        if element == "edge":
+            cell_blocks.append(
+                CellBlock("line", _read_ascii_edges(f, num_edges, edge_data_formats))
+            )
+        elif element == "face":
+            face_blocks, cell_data = _read_ascii_faces(
+                f, num_cells, cell_data_names, cell_dtypes
+            )
+            cell_blocks.extend(face_blocks)
+
+    return Mesh(verts, cell_blocks, point_data=point_data, cell_data=cell_data)
+
+
+def _read_ascii_edges(f, num_edges, edge_data_formats):
+    edges = np.empty((num_edges, 2), dtype=np.int64)
+    for k in range(num_edges):
+        line = f.readline().decode().strip()
+        data = line.split()
+        # the edge element holds the two endpoint indices, usually in
+        # properties named vertex1 and vertex2 (#1394)
+        for j in range(2):
+            fmt = edge_data_formats[j] if edge_data_formats else "int32"
+            edges[k, j] = ply_to_numpy_dtype[fmt](data[j])
+    return edges
+
+
+def _read_ascii_faces(f, num_cells, cell_data_names, cell_dtypes):
+    cell_data = {}
     cell_blocks = []
 
     for k in range(num_cells):
@@ -250,7 +315,7 @@ def _read_ascii(
         key: [np.array(v) for v in value.values()] for key, value in cell_data.items()
     }
 
-    return Mesh(verts, cell_blocks, point_data=point_data, cell_data=cell_data)
+    return cell_blocks, cell_data
 
 
 def _read_binary(
@@ -262,6 +327,10 @@ def _read_binary(
     num_cells,
     cell_data_names,
     cell_data_dtypes,
+    num_edges=0,
+    edge_data_names=None,
+    edge_data_formats=None,
+    element_order=None,
 ):
     ply_to_numpy_dtype_string = {
         "uchar": "i1",
@@ -313,22 +382,50 @@ def _read_binary(
     buffer = memoryview(bytearray(f.read()))
     buffer_position = 0
 
+    if element_order is None:
+        element_order = ["vertex"] + (["face"] if num_cells > 0 else [])
+
+    cell_blocks = []
     cell_data = {}
-    for name, dt in zip(cell_data_names, dts):
-        if isinstance(dt, tuple):
-            buffer_increment, cell_data[name] = _read_binary_list(
-                buffer[buffer_position:], dt[0], dt[1], num_cells, endianness
+    for element in element_order:
+        if element == "edge":
+            edge_dtype = np.dtype(
+                [
+                    (
+                        name,
+                        np.dtype(ply_to_numpy_dtype[fmt]).newbyteorder(endianness),
+                    )
+                    for name, fmt in zip(edge_data_names, edge_data_formats)
+                ]
             )
-        else:
-            buffer_increment = np.dtype(dt).itemsize
-            cell_data[name] = np.frombuffer(
-                buffer[buffer_position : buffer_position + buffer_increment], dtype=dt
-            )[0]
-        buffer_position += buffer_increment
+            nbytes = num_edges * edge_dtype.itemsize
+            edge_data = np.frombuffer(
+                buffer[buffer_position : buffer_position + nbytes], dtype=edge_dtype
+            )
+            buffer_position += nbytes
+            edges = np.column_stack(
+                [edge_data[edge_data_names[0]], edge_data[edge_data_names[1]]]
+            )
+            cell_blocks.append(CellBlock("line", edges))
+        elif element == "face":
+            face_data = {}
+            for name, dt in zip(cell_data_names, dts):
+                if isinstance(dt, tuple):
+                    buffer_increment, face_data[name] = _read_binary_list(
+                        buffer[buffer_position:], dt[0], dt[1], num_cells, endianness
+                    )
+                else:
+                    buffer_increment = np.dtype(dt).itemsize
+                    face_data[name] = np.frombuffer(
+                        buffer[buffer_position : buffer_position + buffer_increment],
+                        dtype=dt,
+                    )[0]
+                buffer_position += buffer_increment
 
-    cells = cell_data.pop("vertex_indices", [])
+            cell_blocks.extend(face_data.pop("vertex_indices", []))
+            cell_data.update(face_data)
 
-    return Mesh(verts, cells, point_data=point_data, cell_data=cell_data)
+    return Mesh(verts, cell_blocks, point_data=point_data, cell_data=cell_data)
 
 
 def _read_binary_list(buffer, count_dtype, data_dtype, num_cells, endianness):
@@ -442,39 +539,62 @@ def write(filename, mesh: Mesh, binary: bool = True):  # noqa: C901
             fh.write(f"property {type_name} {key}\n".encode())
             pd.append(value)
 
-        num_cells = 0
         legal_cell_types = ["vertex", "line", "triangle", "quad", "polygon"]
         for cell_block in mesh.cells:
-            if cell_block.type in legal_cell_types:
-                num_cells += cell_block.data.shape[0]
+            if cell_block.type not in legal_cell_types:
+                warn(
+                    f'cell_type "{cell_block.type}" is not supported by PLY format '
+                    "- skipping"
+                )
 
-        if num_cells > 0:
-            fh.write(f"element face {num_cells:d}\n".encode())
+        # possibly cast down to int32
+        # TODO don't alter the mesh data
+        has_cast = False
+        for k, cell_block in enumerate(mesh.cells):
+            if cell_block.type in legal_cell_types and (
+                cell_block.data.dtype == np.int64
+            ):
+                has_cast = True
+                mesh.cells[k] = CellBlock(
+                    cell_block.type, cell_block.data.astype(np.int32)
+                )
 
-            # possibly cast down to int32
-            # TODO don't alter the mesh data
-            has_cast = False
-            for k, cell_block in enumerate(mesh.cells):
-                if cell_block.data.dtype == np.int64:
-                    has_cast = True
-                    mesh.cells[k] = CellBlock(
-                        cell_block.type, cell_block.data.astype(np.int32)
-                    )
+        if has_cast:
+            warn("PLY doesn't support 64-bit integers. Casting down to 32-bit.")
 
-            if has_cast:
-                warn("PLY doesn't support 64-bit integers. Casting down to 32-bit.")
+        # Line cells go into their own edge element (#1394); the PLY standard
+        # has no count prefix for edges, unlike the face list property.
+        edge_blocks = [
+            cell_block for cell_block in mesh.cells if cell_block.type == "line"
+        ]
+        face_blocks = [
+            cell_block
+            for cell_block in mesh.cells
+            if cell_block.type in legal_cell_types and cell_block.type != "line"
+        ]
 
-            # assert that all cell dtypes are equal
-            cell_dtype = None
-            for cell_block in mesh.cells:
-                if cell_dtype is None:
-                    cell_dtype = cell_block.data.dtype
-                if cell_block.data.dtype != cell_dtype:
+        def group_dtype(blocks):
+            # assert that all dtypes in the group are equal
+            dtype = None
+            for cell_block in blocks:
+                if dtype is None:
+                    dtype = cell_block.data.dtype
+                if cell_block.data.dtype != dtype:
                     raise WriteError()
+            return dtype
 
-            if cell_dtype is not None:
-                ply_type = numpy_to_ply_dtype[cell_dtype]
-                fh.write(f"property list uint8 {ply_type} vertex_indices\n".encode())
+        if edge_blocks:
+            num_edges = sum(b.data.shape[0] for b in edge_blocks)
+            fh.write(f"element edge {num_edges:d}\n".encode())
+            ply_type = numpy_to_ply_dtype[group_dtype(edge_blocks)]
+            fh.write(f"property {ply_type} vertex1\n".encode())
+            fh.write(f"property {ply_type} vertex2\n".encode())
+
+        if face_blocks:
+            num_cells = sum(b.data.shape[0] for b in face_blocks)
+            fh.write(f"element face {num_cells:d}\n".encode())
+            ply_type = numpy_to_ply_dtype[group_dtype(face_blocks)]
+            fh.write(f"property list uint8 {ply_type} vertex_indices\n".encode())
 
         # TODO other cell data
         fh.write(b"end_header\n")
@@ -484,15 +604,13 @@ def write(filename, mesh: Mesh, binary: bool = True):  # noqa: C901
             out = np.rec.fromarrays([coord for coord in mesh.points.T] + pd)
             fh.write(out.tobytes())
 
-            # cells
-            for cell_block in mesh.cells:
-                if cell_block.type not in legal_cell_types:
-                    warn(
-                        f'cell_type "{cell_block.type}" is not supported by PLY format '
-                        "- skipping"
-                    )
-                    continue
-                # prepend with count
+            # edges, no count prefix
+            for cell_block in edge_blocks:
+                out = np.rec.fromarrays([*cell_block.data.T])
+                fh.write(out.tobytes())
+
+            # faces, prepended with count
+            for cell_block in face_blocks:
                 d = cell_block.data
                 out = np.rec.fromarrays(
                     [np.broadcast_to(np.uint8(d.shape[1]), d.shape[0]), *d.T]
@@ -507,16 +625,15 @@ def write(filename, mesh: Mesh, binary: bool = True):  # noqa: C901
             out = "\n".join([fmt.format(*row) for row in out]) + "\n"
             fh.write(out.encode())
 
-            # cells
-            for cell_block in mesh.cells:
-                if cell_block.type not in legal_cell_types:
-                    warn(
-                        f'cell_type "{cell_block.type}" is not supported by PLY format '
-                        + "- skipping"
-                    )
-                    continue
-                #                if cell_type not in cell_type_to_count.keys():
-                #                    continue
+            # edges, no count prefix
+            for cell_block in edge_blocks:
+                d = cell_block.data
+                fmt = " ".join(["{}"] * d.shape[1])
+                out = "\n".join([fmt.format(*row) for row in d]) + "\n"
+                fh.write(out.encode())
+
+            # faces, prepended with count
+            for cell_block in face_blocks:
                 d = cell_block.data
                 out = np.column_stack(
                     [np.full(d.shape[0], d.shape[1], dtype=d.dtype), d]
