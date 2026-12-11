@@ -38,6 +38,45 @@ def test_io(mesh, tmp_path):
     helpers.write_read(tmp_path, meshio.med.write, meshio.med.read, mesh, 1.0e-15)
 
 
+def test_triangle7_quad9(tmp_path):
+    triangle7_mesh = meshio.Mesh(
+        np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.5, 0.0, 0.0],
+                [1.0, 0.5, 0.0],
+                [0.5, 0.5, 0.0],
+                [0.5, 0.25, 0.0],
+            ]
+        ),
+        [("triangle7", [[0, 1, 2, 3, 4, 5, 6]])],
+    )
+    helpers.write_read(
+        tmp_path, meshio.med.write, meshio.med.read, triangle7_mesh, 1.0e-15
+    )
+    quad9_mesh = meshio.Mesh(
+        np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.5, 0.0, 0.0],
+                [1.0, 0.5, 0.0],
+                [0.5, 1.0, 0.0],
+                [0.0, 0.5, 0.0],
+                [0.5, 0.5, 0.0],
+            ]
+        ),
+        [("quad9", [[0, 1, 2, 3, 4, 5, 6, 7, 8]])],
+    )
+    helpers.write_read(
+        tmp_path, meshio.med.write, meshio.med.read, quad9_mesh, 1.0e-15
+    )
+
+
 def test_generic_io(tmp_path):
     helpers.generic_io(tmp_path / "test.med")
     # With additional, insignificant suffix:
