@@ -18,6 +18,7 @@ topological_dimension = {
     "pyramid": 3,
     "line3": 1,
     "triangle6": 2,
+    "triangle7": 2,
     "quad9": 2,
     "tetra10": 3,
     "hexahedron27": 3,
