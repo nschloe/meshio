@@ -54,6 +54,72 @@ def test_reference_file(filename, ref_sum, ref_num_cells):
 
 
 @pytest.mark.parametrize("binary", [False, True])
+def test_line_mesh_uses_edge_element(binary, tmp_path):
+    # #1394: line cells belong in an edge element, not in a face element
+    # with count prefixes
+    points = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 2.0]])
+    mesh = meshio.Mesh(
+        points, [("line", np.array([[0, 1], [1, 2]], dtype=np.int32))]
+    )
+    filename = tmp_path / "lines.ply"
+    meshio.ply.write(filename, mesh, binary=binary)
+    if not binary:
+        text = filename.read_text()
+        assert "element edge 2" in text
+        assert "element face" not in text
+    mesh2 = meshio.ply.read(filename)
+    assert np.array_equal(mesh2.get_cells_type("line"), mesh.cells[0].data)
+
+
+@pytest.mark.parametrize("binary", [False, True])
+def test_mixed_line_triangle_mesh(binary, tmp_path):
+    points = np.array(
+        [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 2.0], [1.0, 0.0, 0.0]]
+    )
+    mesh = meshio.Mesh(
+        points,
+        [
+            ("line", np.array([[0, 1], [1, 2]], dtype=np.int32)),
+            ("triangle", np.array([[0, 1, 3]], dtype=np.int32)),
+        ],
+    )
+    filename = tmp_path / "mixed.ply"
+    meshio.ply.write(filename, mesh, binary=binary)
+    if not binary:
+        text = filename.read_text()
+        assert "element edge 2" in text
+        assert "element face 1" in text
+    mesh2 = meshio.ply.read(filename)
+    assert np.array_equal(mesh2.get_cells_type("line"), mesh.cells[0].data)
+    assert np.array_equal(mesh2.get_cells_type("triangle"), mesh.cells[1].data)
+
+
+def test_read_edge_element(tmp_path):
+    # standard PLY with an edge element, as written by other tools
+    filename = tmp_path / "std.ply"
+    filename.write_text(
+        "ply\n"
+        "format ascii 1.0\n"
+        "element vertex 4\n"
+        "property float x\n"
+        "property float y\n"
+        "property float z\n"
+        "element edge 2\n"
+        "property int vertex1\n"
+        "property int vertex2\n"
+        "element face 1\n"
+        "property list uchar int vertex_indices\n"
+        "end_header\n"
+        "0 0 0\n0 0 1\n0 0 2\n1 0 0\n"
+        "0 1\n1 2\n"
+        "3 0 1 3\n"
+    )
+    mesh = meshio.ply.read(filename)
+    assert np.array_equal(mesh.get_cells_type("line"), [[0, 1], [1, 2]])
+    assert np.array_equal(mesh.get_cells_type("triangle"), [[0, 1, 3]])
+
+
+@pytest.mark.parametrize("binary", [False, True])
 def test_no_cells(binary):
     import io
 
