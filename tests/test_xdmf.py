@@ -121,3 +121,16 @@ def test_time_series():
 
 if __name__ == "__main__":
     test_time_series()
+
+
+def test_time_series_line_cells(tmp_path):
+    # #1251: Polyline topology needs NodesPerElement, like the regular writer
+    points = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    cells = [("line", np.array([[0, 1], [1, 2], [2, 0]]))]
+    filename = tmp_path / "out.xdmf"
+    with meshio.xdmf.TimeSeriesWriter(filename) as writer:
+        writer.write_points_cells(points, cells)
+        writer.write_data(0.0, point_data={"T": np.zeros(3)})
+    text = filename.read_text()
+    assert 'TopologyType="Polyline"' in text
+    assert 'NodesPerElement="2"' in text
