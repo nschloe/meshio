@@ -131,3 +131,42 @@ def test_reference_file_with_point_cell_data(tmp_path):
     assert np.isclose(np.mean(data_psi, axis=1)[0, 0], data_psi_elem[0])
 
     helpers.write_read(tmp_path, meshio.med.write, meshio.med.read, mesh, 1.0e-15)
+
+
+def test_write_two_blocks_of_same_cell_type(tmp_path):
+    # MED stores a single section per cell type. Meshes with several blocks
+    # of one type (e.g. one block per physical group, as read from gmsh
+    # files) used to fail with "MED files cannot have two sections of the
+    # same cell type"; the blocks are now merged on write.
+    points = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [2.0, 0.0, 0.0],
+            [2.0, 1.0, 0.0],
+            [2.0, 0.0, 1.0],
+        ]
+    )
+    cells = [
+        ("tetra", np.array([[0, 1, 2, 3]])),
+        ("tetra", np.array([[1, 4, 5, 6]])),
+    ]
+    mesh = meshio.Mesh(
+        points,
+        cells,
+        cell_data={"gmsh:physical": [np.array([1]), np.array([2])]},
+    )
+
+    meshio.write(tmp_path / "two_tetra_blocks.med", mesh)
+    read_mesh = meshio.read(tmp_path / "two_tetra_blocks.med")
+
+    assert len(read_mesh.cells) == 1
+    assert read_mesh.cells[0].type == "tetra"
+    np.testing.assert_equal(
+        read_mesh.cells[0].data, np.array([[0, 1, 2, 3], [1, 4, 5, 6]])
+    )
+    np.testing.assert_equal(
+        read_mesh.cell_data["gmsh:physical"][0], np.array([1, 2])
+    )
