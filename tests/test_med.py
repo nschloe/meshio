@@ -38,6 +38,27 @@ def test_io(mesh, tmp_path):
     helpers.write_read(tmp_path, meshio.med.write, meshio.med.read, mesh, 1.0e-15)
 
 
+def test_read_without_families(tmp_path):
+    # #1541: gmsh can write MED files without a FAS group at all, and with
+    # families that hold no GRO group. Both used to raise KeyError.
+    filename = tmp_path / "test.med"
+    meshio.med.write(filename, helpers.tri_mesh)
+
+    with h5py.File(filename, "a") as f:
+        del f["FAS"]
+    mesh = meshio.med.read(filename)
+    assert mesh.point_tags == {}
+    assert mesh.cell_tags == {}
+
+    meshio.med.write(filename, helpers.tri_mesh)
+    with h5py.File(filename, "a") as f:
+        mesh_name = list(f["FAS"].keys())[0]
+        family = f["FAS"][mesh_name].create_group("ELEME").create_group("FAM_-1")
+        family.attrs.create("NUM", -1)
+    mesh = meshio.med.read(filename)
+    assert mesh.cell_tags == {-1: []}
+
+
 def test_generic_io(tmp_path):
     helpers.generic_io(tmp_path / "test.med")
     # With additional, insignificant suffix:
