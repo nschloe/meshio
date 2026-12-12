@@ -467,10 +467,16 @@ def _write_entities(fh, cells, tag_data, cell_sets, point_data, binary):
 
         # If there is a corresponding cell block, write physical tags (if any)
         # and bounding entities (if any)
-        if matching_cell_block.size > 0:
+        physical = tag_data.get("gmsh:physical")
+        if (
+            matching_cell_block.size > 0
+            and physical is not None
+            and matching_cell_block[0] < len(physical)
+            and len(physical[matching_cell_block[0]]) > 0
+        ):
             # entity has a physical tag, write this
             # ASSUMPTION: There is a single physical tag for this
-            physical_tag = tag_data["gmsh:physical"][matching_cell_block[0]][0]
+            physical_tag = physical[matching_cell_block[0]][0]
             if binary:
                 np.array([1], dtype=c_size_t).tofile(fh)
                 np.array([physical_tag], dtype=c_int).tofile(fh)
