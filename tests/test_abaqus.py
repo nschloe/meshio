@@ -47,6 +47,41 @@ def test_reference_file(filename, ref_sum, ref_num_cells, ref_num_cell_sets):
     assert len(mesh.cell_sets) == ref_num_cell_sets
 
 
+@pytest.mark.parametrize(
+    "etype, meshio_type",
+    [
+        ("CPE4", "quad"),
+        ("CPE4R", "quad"),
+        ("CPS4I", "quad"),
+        ("CAX4", "quad"),
+        ("CPE3", "triangle"),
+        ("CAX3H", "triangle"),
+        ("CPS8", "quad8"),
+        ("CPS8R", "quad8"),
+        ("CPE8R", "quad8"),
+        ("CAX8", "quad8"),
+        ("CPS6", "triangle6"),
+        ("CAX6H", "triangle6"),
+    ],
+)
+def test_2d_continuum_element_types(etype, meshio_type, tmp_path):
+    from meshio._common import num_nodes_per_cell
+
+    num_nodes = num_nodes_per_cell[meshio_type]
+    nodes = "\n".join(
+        f"{i + 1}, {float(i)}, 0.0" for i in range(num_nodes)
+    )
+    conn = ", ".join(str(i + 1) for i in range(num_nodes))
+    filepath = tmp_path / "test.inp"
+    filepath.write_text(
+        f"*Node\n{nodes}\n*Element, type={etype}\n1, {conn}\n"
+    )
+    mesh = meshio.abaqus.read(filepath)
+    assert len(mesh.cells) == 1
+    assert mesh.cells[0].type == meshio_type
+    assert mesh.cells[0].data.tolist() == [list(range(num_nodes))]
+
+
 def test_elset(tmp_path):
     points = np.array(
         [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [2.0, 0.5, 0.0], [0.0, 0.5, 0.0]]
