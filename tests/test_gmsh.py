@@ -113,6 +113,25 @@ def test_gmsh41(mesh, binary, tmp_path):
     helpers.write_read(tmp_path, writer, meshio.gmsh.read, mesh, 1.0e-15)
 
 
+@pytest.mark.parametrize("binary", [False, True])
+def test_gmsh41_no_physical(binary, tmp_path):
+    # #956: MSH 4.1 without physical entities
+    src = tmp_path / "mwe.msh"
+    src.write_text(
+        "$MeshFormat\n4.1 0 8\n$EndMeshFormat\n"
+        "$Entities\n1 0 0 0\n1 0 0 0 0\n$EndEntities\n"
+        "$Nodes\n1 1 1 1\n0 1 0 1\n1\n0 0 0\n$EndNodes\n"
+        "$Elements\n1 1 1 1\n0 1 15 1\n1 1\n$EndElements\n"
+    )
+    mesh = meshio.read(src, file_format="gmsh")
+    assert "gmsh:physical" not in mesh.cell_data
+    out = tmp_path / "out.msh"
+    meshio.gmsh.write(out, mesh, fmt_version="4.1", binary=binary)
+    mesh2 = meshio.read(out, file_format="gmsh")
+    assert np.allclose(mesh2.points, mesh.points)
+    assert mesh2.cells[0].type == "vertex"
+
+
 def test_generic_io(tmp_path):
     helpers.generic_io(tmp_path / "test.msh")
     # With additional, insignificant suffix:
