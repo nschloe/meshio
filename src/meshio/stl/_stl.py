@@ -182,11 +182,15 @@ def _read_binary(f, num_triangles: int):
 
 
 def write(filename, mesh, binary=False):
+    non_triangle = {block.type for block in mesh.cells if block.type != "triangle"}
     if "triangle" not in {block.type for block in mesh.cells}:
-        warn("STL can only write triangle cells. No triangle cells found.")
-    if len(mesh.cells) > 1:
-        invalid = {block.type for block in mesh.cells if block.type != "triangle"}
-        invalid = ", ".join(invalid)
+        found = ", ".join(sorted(non_triangle)) if non_triangle else "none"
+        warn(
+            "STL can only write triangle cells. No triangle cells found "
+            f"(found: {found})."
+        )
+    elif non_triangle:
+        invalid = ", ".join(sorted(non_triangle))
         warn(f"STL can only write triangle cells. Discarding {invalid}.")
 
     if mesh.points.shape[1] == 2:
