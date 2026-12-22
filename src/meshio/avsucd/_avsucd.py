@@ -78,9 +78,9 @@ def read_buffer(f):
 
 def _read_nodes(f, num_nodes):
     if num_nodes > 0:
-        data = np.genfromtxt(f, max_rows=num_nodes)
+        data = np.genfromtxt(f, max_rows=num_nodes, ndmin=2)
     else:
-        data = np.empty((0, 3))
+        data = np.empty((0, 4))
     points_ids = {int(pid): i for i, pid in enumerate(data[:, 0])}
     return points_ids, data[:, 1:]
 
