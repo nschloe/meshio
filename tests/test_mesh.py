@@ -100,6 +100,19 @@ def test_gh_1165():
     assert_equal(mesh.cell_sets, {"test": [[], [1]], "sets": [[0, 1], [0, 2, 3]]})
 
 
+def test_gh_1534():
+    mesh = meshio.Mesh(
+        [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+        [("triangle", [[0, 1, 2]]), ("line", [[0, 1]])],
+        cell_sets={"ESet1": [[0]], "ESet2": [[], [0]]},
+    )
+
+    mesh.cell_sets_to_data()
+
+    assert_equal(mesh.cell_data, {"ESet1-ESet2": [[0], [1]]})
+    assert mesh.cell_sets == {}
+
+
 def test_copy():
     mesh = helpers.tri_mesh
     mesh2 = mesh.copy()
