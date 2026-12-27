@@ -319,13 +319,13 @@ class Mesh:
         default_value = -1
         if len(self.cell_sets) > 0:
             intfun = []
-            for k, c in enumerate(zip(*self.cell_sets.values())):
+            for k, block in enumerate(self.cells):
                 # Go for -1 as the default value. (NaN is not int.)
-                arr = np.full(len(self.cells[k]), default_value, dtype=int)
-                for i, cc in enumerate(c):
-                    if cc is None:
+                arr = np.full(len(block), default_value, dtype=int)
+                for i, cell_set in enumerate(self.cell_sets.values()):
+                    if k >= len(cell_set) or cell_set[k] is None:
                         continue
-                    arr[cc] = i
+                    arr[cell_set[k]] = i
                 intfun.append(arr)
 
             for item in intfun:
