@@ -1,5 +1,5 @@
 """
-I/O for Gmsh's msh format (version 4.1, as used by Gmsh 4.2.2+), cf.
+I/O for Gmsh's msh format (versions 4.1 and 4.2), cf.
 <http://gmsh.info/doc/texinfo/gmsh.html#MSH-file-format>.
 """
 
@@ -32,7 +32,7 @@ def _size_type(data_size):
     return np.dtype(f"u{data_size}")
 
 
-def read_buffer(f, is_ascii: bool, data_size):
+def read_buffer(f, is_ascii: bool, data_size, fmt_version: str = "4.1"):
     # The format is specified at
     # <http://gmsh.info/doc/texinfo/gmsh.html#MSH-file-format>.
 
@@ -63,7 +63,9 @@ def read_buffer(f, is_ascii: bool, data_size):
         elif environ == "Entities":
             # Read physical tags and information on bounding entities.
             # The information is passed to the processing of elements.
-            physical_tags, bounding_entities = _read_entities(f, is_ascii, data_size)
+            physical_tags, bounding_entities = _read_entities(
+                f, is_ascii, data_size, fmt_version
+            )
         elif environ == "Nodes":
             points, point_tags, point_entities = _read_nodes(f, is_ascii, data_size)
         elif environ == "Elements":
@@ -79,9 +81,15 @@ def read_buffer(f, is_ascii: bool, data_size):
         elif environ == "Periodic":
             periodic = _read_periodic(f, is_ascii, data_size)
         elif environ == "NodeData":
-            _read_data(f, "NodeData", point_data, data_size, is_ascii)
+            if fmt_version == "4.2":
+                _read_data_42(f, "NodeData", point_data, data_size, is_ascii)
+            else:
+                _read_data(f, "NodeData", point_data, data_size, is_ascii)
         elif environ == "ElementData":
-            _read_data(f, "ElementData", cell_data_raw, data_size, is_ascii)
+            if fmt_version == "4.2":
+                _read_data_42(f, "ElementData", cell_data_raw, data_size, is_ascii)
+            else:
+                _read_data(f, "ElementData", cell_data_raw, data_size, is_ascii)
         else:
             # From
             # <http://gmsh.info/doc/texinfo/gmsh.html#MSH-file-format>:
@@ -112,7 +120,7 @@ def read_buffer(f, is_ascii: bool, data_size):
     )
 
 
-def _read_entities(f, is_ascii: bool, data_size):
+def _read_entities(f, is_ascii: bool, data_size, fmt_version: str = "4.1"):
     # Read the entity section. Return physical tags of the entities, and (for
     # entities of dimension > 0) the bounding entities (so points that form
     # the boundary of a line etc).
@@ -136,6 +144,12 @@ def _read_entities(f, is_ascii: bool, data_size):
                 num_BREP_ = fromfile(f, c_size_t, 1)[0]
                 # Store bounding entities
                 bounding_entities[d][tag] = fromfile(f, c_int, num_BREP_)
+                if fmt_version == "4.2":
+                    # MSH 4.2 appends embedded entities as (entityDim, entityTag)
+                    # pairs; discard them.
+                    num_embedded = int(fromfile(f, c_size_t, 1)[0])
+                    if num_embedded > 0:
+                        fromfile(f, c_int, 2 * num_embedded)
 
     _fast_forward_to_end_block(f, "Entities")
     return physical_tags, bounding_entities
@@ -291,6 +305,67 @@ def _read_periodic(f, is_ascii, data_size):
 
     _fast_forward_to_end_block(f, "Periodic")
     return periodic
+
+
+def _read_data_42(f, tag, data_dict, data_size, is_ascii):
+    # Read string tags
+    num_string_tags = int(f.readline().decode())
+    string_tags = [
+        f.readline().decode().strip().replace('"', "") for _ in range(num_string_tags)
+    ]
+    # The real tags typically only contain one value, the time.
+    # Discard it.
+    num_real_tags = int(f.readline().decode())
+    for _ in range(num_real_tags):
+        f.readline()
+    num_integer_tags = int(f.readline().decode())
+    integer_tags = [int(f.readline().decode()) for _ in range(num_integer_tags)]
+    num_components = integer_tags[1]
+    num_items = integer_tags[2]
+
+    fromfile = partial(np.fromfile, sep=" " if is_ascii else "")
+    c_size_t = _size_type(data_size)
+
+    # numBlocks(size_t) numEntities(size_t) minTag(size_t) maxTag(size_t)
+    num_blocks, total_num_items, _, _ = fromfile(f, c_size_t, 4)
+    total_num_items = int(total_num_items)
+    if total_num_items != num_items:
+        raise ReadError()
+
+    tags = np.empty(total_num_items, dtype=c_size_t)
+    data = np.empty((total_num_items, num_components), dtype=c_double)
+    idx = 0
+    for _ in range(int(num_blocks)):
+        num_in_block = int(fromfile(f, c_size_t, 1)[0])
+        if idx + num_in_block > total_num_items:
+            raise ReadError()
+        if num_in_block > 0:
+            ixx = slice(idx, idx + num_in_block)
+            tags[ixx] = fromfile(f, c_size_t, num_in_block)
+            data[ixx] = fromfile(f, c_double, num_in_block * num_components).reshape(
+                (num_in_block, num_components)
+            )
+            idx += num_in_block
+
+    if idx != total_num_items:
+        raise ReadError()
+
+    expected = np.arange(1, total_num_items + 1, dtype=c_size_t)
+    if not (tags == expected).all():
+        order = np.argsort(tags)
+        if (tags[order] == expected).all():
+            data = data[order]
+        elif not is_ascii:
+            raise ReadError()
+
+    _fast_forward_to_end_block(f, tag)
+
+    # The gmsh format cannot distinguish between data of shape (n,) and (n, 1).
+    # If shape[1] == 1, cut it off.
+    if data.shape[1] == 1:
+        data = data[:, 0]
+
+    data_dict[string_tags[0]] = data
 
 
 def write(filename, mesh, float_fmt=".16e", binary=True):
